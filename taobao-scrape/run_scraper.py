@@ -18,6 +18,7 @@ Examples:
   python run_scraper.py --keyword "glam wall light" --cn "轻奢壁灯" --category "Wall Light"
 """
 import argparse
+import configparser
 import os
 import subprocess
 import sys
@@ -34,20 +35,44 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 BASE_DIR = proxy_config.resolve_base_dir(__file__)
-PROXIES_FILE = os.path.join(BASE_DIR, "proxies.txt")
+SETTINGS_FILE = proxy_config.resolve_settings_path()
 PYTHON = sys.executable
 
 
-def save_proxies_to_file(lines: list[str], append: bool = False):
-    cleaned = [ln.strip() for ln in lines if ln.strip() and not ln.strip().startswith("#")]
-    mode = "a" if append and os.path.exists(PROXIES_FILE) else "w"
-    with open(PROXIES_FILE, mode, encoding="utf-8") as fh:
-        if mode == "w":
-            fh.write("# Local HTTP IPv4 proxy pool (git-ignored)\n")
-        for ln in cleaned:
-            fh.write(ln + "\n")
+def save_settings_proxy(proxy_line: str = "", mode: str = ""):
+    cfg = configparser.ConfigParser(interpolation=None)
+    if os.path.isfile(SETTINGS_FILE):
+        cfg.read(SETTINGS_FILE, encoding="utf-8")
+    if not cfg.has_section("proxy"):
+        cfg.add_section("proxy")
+    if not cfg.has_section("scraper"):
+        cfg.add_section("scraper")
+        cfg.set("scraper", "list_host", "auto")
+        cfg.set("scraper", "keywords_per_day", "5")
+        cfg.set("scraper", "cap", "300")
+        cfg.set("scraper", "target", "100")
+        cfg.set("scraper", "pause_seconds", "300")
+        cfg.set("scraper", "style_only", "1")
+    if mode:
+        cfg.set("proxy", "mode", mode)
+    if proxy_line:
+        existing_single = cfg.get("proxy", "proxy", fallback="").strip()
+        existing_multi = [
+            ln.strip() for ln in cfg.get("proxy", "proxies", fallback="").splitlines() if ln.strip()
+        ]
+        if not existing_single and not existing_multi:
+            cfg.set("proxy", "proxy", proxy_line.strip())
+        else:
+            if existing_single and existing_single not in existing_multi:
+                existing_multi.insert(0, existing_single)
+                cfg.set("proxy", "proxy", "")
+            if proxy_line.strip() not in existing_multi:
+                existing_multi.append(proxy_line.strip())
+            cfg.set("proxy", "proxies", "\n" + "\n".join(existing_multi))
+    with open(SETTINGS_FILE, "w", encoding="utf-8") as fh:
+        cfg.write(fh)
     proxy_config.load_proxy_pool(force_reload=True)
-    print(f"Saved {len(cleaned)} proxy line(s) to {PROXIES_FILE}", flush=True)
+    print(f"Saved proxy config to {SETTINGS_FILE}", flush=True)
 
 
 def build_env(proxy: str = "", mode: str = "", extra: dict | None = None) -> dict:
@@ -105,23 +130,26 @@ def run_single_keyword(en: str, cn: str, category: str, env: dict, cap: int, tar
 
 def prompt_proxy_setup() -> tuple[str, str]:
     pool = proxy_config.load_proxy_pool(force_reload=True)
-    print("\n--- Proxy Setup ---")
-    print(f"proxies.txt path : {PROXIES_FILE}")
-    print(f"Loaded in file   : {len(pool)} HTTP proxy session(s)")
-    print("Leave blank to use existing proxies.txt (if any) or regular direct IP (0 B proxy).")
+    cur_mode = proxy_config.get_proxy_mode()
+    print("\n--- Proxy Setup (settings.ini) ---")
+    print(f"settings.ini path : {SETTINGS_FILE}")
+    print(f"Loaded proxies    : {len(pool)} HTTP proxy session(s)")
+    print(f"Current mode      : {cur_mode}")
+    print("Leave blank to use settings.ini as-is (or regular direct IP = 0 B proxy).")
     p = input("Paste HTTP proxy (user:pass@host:port) or press Enter to skip: ").strip()
-    if p:
-        save_ans = input("Save this proxy to proxies.txt for future runs? [y/N]: ").strip().lower()
-        if save_ans in ("y", "yes"):
-            save_proxies_to_file([p], append=True)
 
     print("\nChoose proxy routing mode:")
-    print("  1. direct-first (Recommended: regular IP first = 0 B proxy; proxy fallback only if punished)")
-    print("  2. proxy-only   (Taobao HTML via proxy only; images STILL go regular direct IP)")
+    print("  1. proxy-only   (Default: Taobao HTML via proxy; images STILL go regular direct IP = 0 B proxy)")
+    print("  2. direct-first (Regular IP first; proxy fallback only if punished)")
     print("  3. direct-only  (Regular IP only, never uses proxy)")
-    m_choice = input("Mode [1/2/3, default 1]: ").strip()
-    mode_map = {"1": "direct-first", "2": "proxy-only", "3": "direct-only", "": "direct-first"}
-    mode = mode_map.get(m_choice, "direct-first")
+    m_choice = input(f"Mode [1/2/3, Enter keeps '{cur_mode}']: ").strip()
+    mode_map = {"1": "proxy-only", "2": "direct-first", "3": "direct-only", "": cur_mode}
+    mode = mode_map.get(m_choice, cur_mode)
+
+    if p or (m_choice and mode != cur_mode):
+        save_ans = input("Save this to settings.ini for future runs? [Y/n]: ").strip().lower()
+        if save_ans not in ("n", "no"):
+            save_settings_proxy(proxy_line=p, mode=mode)
     return p, mode
 
 
@@ -166,12 +194,12 @@ def interactive_main() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run Taobao Keyword Scraper with easy proxy configuration.")
     parser.add_argument("--proxy", default="", help="Single HTTP proxy (user:pass@host:port) for this run.")
-    parser.add_argument("--save-proxy", action="store_true", help="Save --proxy into proxies.txt (git-ignored).")
+    parser.add_argument("--save-proxy", action="store_true", help="Save --proxy and --mode into settings.ini (git-ignored).")
     parser.add_argument(
         "--mode",
         choices=["direct-first", "proxy-only", "direct-only"],
         default="",
-        help="Proxy routing mode (default: direct-first).",
+        help="Proxy routing mode (default: proxy-only from settings.ini).",
     )
     parser.add_argument("--test", nargs="*", help="Test Taobao search route with one or more Chinese terms.")
     parser.add_argument("--keyword", default="", help="Single-keyword English name (requires --cn).")
@@ -185,14 +213,14 @@ def main() -> int:
     parser.add_argument("--style-only", action="store_true", help="Process only ### Style sections in --daily.")
     args = parser.parse_args()
 
-    if args.proxy and args.save_proxy:
-        save_proxies_to_file([args.proxy], append=True)
+    if args.save_proxy and (args.proxy or args.mode):
+        save_settings_proxy(proxy_line=args.proxy, mode=args.mode)
 
     has_action = (args.test is not None) or bool(args.keyword) or args.daily
     if not has_action:
         return interactive_main()
 
-    mode = args.mode or ("proxy-only" if args.proxy else "direct-first")
+    mode = args.mode or proxy_config.get_proxy_mode()
     env = build_env(proxy=args.proxy, mode=mode)
 
     if args.test is not None:

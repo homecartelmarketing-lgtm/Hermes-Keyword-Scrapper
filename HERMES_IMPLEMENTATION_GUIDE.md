@@ -16,9 +16,10 @@
 3. **`Accept-Encoding: gzip, deflate` on all Taobao HTML fetches:**
    - Drops each list page from **~111 KB uncompressed → ~35.7 KB wire** (**-67.2%** proxy bandwidth).
    - Total proxy cost per keyword (~20 band/sort requests): **~0.71 MB/keyword (~1,400 keywords per 1 GB)** instead of ~42–110 MB/keyword (**~98.5% savings**).
-4. **Direct-First Routing (`TAOBAO_PROXY_MODE=direct-first`, default):**
-   - Always try regular/direct IP (`www` → `world`) first (**0 B proxy used when regular IP works**).
-   - Fail over to the rotating HTTP proxy pool (`proxies.txt`) ONLY if direct IP is punished on both `www` and `world`, or when `TAOBAO_PROXY_MODE=proxy-only` is explicitly set.
+4. **Proxy-Only HTML Routing by Default (`mode = proxy-only` in `settings.ini`):**
+   - Taobao HTML visits (`www` → `world`) route through the configured HTTP proxy pool by default (gzipped ~35 KB/page, links/metadata only, auto-rotating sessions on punish).
+   - **ALL image/asset link downloads (`img.alicdn.com`) ALWAYS stay on the regular direct IP (`0 B` proxy)**!
+   - Optional: set `mode = direct-first` or `direct-only` in `settings.ini` if you want direct IP for HTML too.
 5. **If Browser Mode (Playwright / SeleniumBase CDP) is ever used over a proxy:**
    - Block all **images, videos, HLS streams, fonts, and media CDNs** at the network layer BEFORE page load so the browser only loads HTML/text and extracts links (`detail_url`, `pic_url`). Download `pic_url` images afterward using the regular IP.
 
@@ -121,16 +122,17 @@ Chrome drops all `.jpg/.png/.webp/.gif/.mp4/.m3u8/.webm/.woff2` and `img.alicdn.
 
 ---
 
-## Step 5 — Proxy Pool Rules (`proxies.txt`)
+## Step 5 — Proxy & Scraper Config (`settings.ini`)
 
-- Put HTTP proxies (one per line, `user:pass@host:port`) in `C:\Users\HC Development\taobao-scrape\proxies.txt`.
+- Copy `C:\Users\HC Development\taobao-scrape\settings.example.ini` to `C:\Users\HC Development\taobao-scrape\settings.ini` (git-ignored) and set `[proxy]` (`mode`, `proxy`, or multiline `proxies`) and `[scraper]` defaults (`cap`, `target`, `keywords_per_day`, `style_only`).
+- `proxies.txt` is also still supported as a fallback if present.
 - **Protocol:** Must be **HTTP IPv4** (e.g. `resi.proxyon.io:1111`).
   - Do **NOT** use SOCKS5 port `2222` with `urllib`.
   - Do **NOT** use IPv6-only proxies (`*.ipv6.proxyon.io`) — `world.taobao.com` has no IPv6 (`AAAA`) record.
-- **Routing env vars:**
-  - Default (`direct-first`): leave unset (uses regular IP first = 0 B proxy; auto-fails over to `proxies.txt` only if direct gets punished on both `www` and `world`).
-  - Force proxy for Taobao HTML only: set `TAOBAO_PROXY_MODE=proxy-only` (images still go direct on regular IP!).
-  - Force regular IP only: set `TAOBAO_SCRAPE_NO_PROXY=1`.
+- **Routing precedence:** Environment variables (`TAOBAO_PROXY_MODE`, `TAOBAO_SCRAPE_PROXY`, `TAOBAO_SCRAPE_NO_PROXY`) override `settings.ini` when set.
+  - Default (`mode = proxy-only`): routes Taobao HTML visits through the proxy pool; **all image downloads (`img.alicdn.com`) still use regular direct IP (`0 B` proxy)**.
+  - Optional (`mode = direct-first`): uses regular IP first for HTML too, failing over to proxy only if direct is punished.
+  - Optional (`mode = direct-only`): regular IP only.
 - **Tested warning on Proxyon PH peers:** Live probing on 2026-12-10 showed 0/20 `country-ph` Proxyon residential sessions passed `world.taobao.com` (pre-flagged). Before buying/loading more proxy traffic, test 1 session each of non-PH Asia countries (`country-tw`, `country-hk`, `country-sg`, `country-my`, `country-jp`) or static ISP residential IPs.
 
 ---
