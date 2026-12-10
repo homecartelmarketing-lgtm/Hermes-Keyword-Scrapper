@@ -20,6 +20,7 @@ Bandwidth-saving guarantees:
    - `TAOBAO_SCRAPE_PROXY` — single HTTP proxy URL.
    - `PROXYON_USER` + `PROXYON_PASS` (+ optional `PROXYON_HOST`, `PROXYON_PORT`, default 1111).
 """
+import configparser
 import gzip
 import os
 import threading
@@ -76,6 +77,8 @@ _PROXY_OPENERS: dict[str, urllib.request.OpenerDirector] = {}
 _ACTIVE_HOST: str | None = None  # Sticky per-process host ("www" or "world")
 _DIRECT_WALLED = False           # Flips True if direct IP gets punished on all tried hosts
 _POOL_CACHE: list[str] | None = None
+_SETTINGS_CACHE: configparser.ConfigParser | None = None
+_SETTINGS_PATH_CACHE: str | None = None
 _POOL_IDX = 0
 _BURNED_PROXIES: set[str] = set()
 
@@ -165,27 +168,107 @@ def _mask_proxy(url: str) -> str:
     return f"proxy:{tail}"
 
 
+def resolve_settings_path() -> str:
+    """Locate settings.ini (TAOBAO_SETTINGS_FILE, <base_dir>/settings.ini, or repo root)."""
+    env_path = os.environ.get("TAOBAO_SETTINGS_FILE", "").strip()
+    if env_path:
+        return env_path
+    base_ini = os.path.join(resolve_base_dir(__file__), "settings.ini")
+    if os.path.isfile(base_ini):
+        return base_ini
+    parent_ini = os.path.join(os.path.dirname(resolve_base_dir(__file__)), "settings.ini")
+    if os.path.isfile(parent_ini):
+        return parent_ini
+    return base_ini
+
+
+def load_settings(force_reload: bool = False) -> configparser.ConfigParser:
+    """Load settings.ini using stdlib configparser (interpolation disabled for % in passwords)."""
+    global _SETTINGS_CACHE, _SETTINGS_PATH_CACHE
+    path = resolve_settings_path()
+    if _SETTINGS_CACHE is not None and _SETTINGS_PATH_CACHE == path and not force_reload:
+        return _SETTINGS_CACHE
+    cfg = configparser.ConfigParser(interpolation=None)
+    if os.path.isfile(path):
+        try:
+            cfg.read(path, encoding="utf-8")
+        except Exception as exc:
+            print(f"[proxy_config] WARNING: failed to parse {path}: {exc}", flush=True)
+    _SETTINGS_CACHE = cfg
+    _SETTINGS_PATH_CACHE = path
+    return cfg
+
+
+def get_setting(section: str, key: str, default: str = "") -> str:
+    cfg = load_settings()
+    if cfg.has_option(section, key):
+        val = cfg.get(section, key).strip()
+        if val != "":
+            return val
+    return default
+
+
+def get_scraper_defaults() -> dict:
+    """Read [scraper] defaults from settings.ini (env vars still override in callers)."""
+    def _int(key: str, default: int) -> int:
+        try:
+            return int(get_setting("scraper", key, str(default)))
+        except ValueError:
+            return default
+
+    return {
+        "list_host": get_setting("scraper", "list_host", "auto").lower(),
+        "keywords_per_day": _int("keywords_per_day", 5),
+        "cap": _int("cap", 300),
+        "target": _int("target", 100),
+        "pause_seconds": _int("pause_seconds", 300),
+        "style_only": get_setting("scraper", "style_only", "1").lower() in ("1", "true", "yes"),
+    }
+
+
 def get_proxy_mode() -> str:
-    if _NO_PROXY:
+    if os.environ.get("TAOBAO_SCRAPE_NO_PROXY") == "1" or _NO_PROXY:
         return "direct-only"
-    mode = os.environ.get("TAOBAO_PROXY_MODE", "").strip().lower()
-    if mode in ("direct-only", "direct-first", "proxy-only"):
-        return mode
-    if _USE_PROXY or _EXPLICIT_PROXY:
+    env_mode = os.environ.get("TAOBAO_PROXY_MODE", "").strip().lower()
+    if env_mode in ("direct-only", "direct-first", "proxy-only"):
+        return env_mode
+    if os.environ.get("TAOBAO_SCRAPE_USE_PROXY") == "1" or os.environ.get("TAOBAO_SCRAPE_PROXY", "").strip():
         return "proxy-only"
+    ini_mode = get_setting("proxy", "mode", "").lower()
+    if ini_mode in ("direct-only", "direct-first", "proxy-only"):
+        return ini_mode
     return "direct-first"
 
 
 def load_proxy_pool(force_reload: bool = False) -> list[str]:
-    """Load deduplicated HTTP proxy URLs from env or proxies.txt."""
+    """Load deduplicated HTTP proxy URLs from env, settings.ini, or proxies.txt."""
     global _POOL_CACHE
     if _POOL_CACHE is not None and not force_reload:
         return _POOL_CACHE
 
-    raw_entries: list[str] = []
-    if _EXPLICIT_PROXY:
-        raw_entries.append(_EXPLICIT_PROXY)
+    if force_reload:
+        load_settings(force_reload=True)
 
+    raw_entries: list[str] = []
+    env_proxy = os.environ.get("TAOBAO_SCRAPE_PROXY", "").strip() or _EXPLICIT_PROXY
+    if env_proxy:
+        raw_entries.append(env_proxy)
+
+    # 1. Read from settings.ini ([proxy] proxy, proxies, or host/port/username/password)
+    ini_single = get_setting("proxy", "proxy", "")
+    if ini_single:
+        raw_entries.append(ini_single)
+    ini_multi = get_setting("proxy", "proxies", "")
+    if ini_multi:
+        raw_entries.extend(ini_multi.splitlines())
+    ini_user = get_setting("proxy", "username", "")
+    ini_pass = get_setting("proxy", "password", "")
+    if ini_user and ini_pass:
+        ini_host = get_setting("proxy", "host", PROXY_HOST)
+        ini_port = get_setting("proxy", "port", str(PROXY_PORT))
+        raw_entries.append(f"http://{ini_user}:{ini_pass}@{ini_host}:{ini_port}")
+
+    # 2. Read from proxies.txt (if present)
     proxy_file = os.environ.get("TAOBAO_PROXY_FILE", "").strip()
     if not proxy_file:
         default_file = os.path.join(resolve_base_dir(__file__), "proxies.txt")
@@ -198,6 +281,7 @@ def load_proxy_pool(force_reload: bool = False) -> list[str]:
         except OSError:
             pass
 
+    # 3. Fallback to PROXYON_* env vars
     if not raw_entries and PROXY_USER and PROXY_PASS:
         raw_entries.append(f"http://{PROXY_USER}:{PROXY_PASS}@{PROXY_HOST}:{PROXY_PORT}")
 
@@ -338,7 +422,10 @@ def _fetch_hosts_with_opener(
     is_proxy: bool,
 ):
     global _ACTIVE_HOST
-    mode = os.environ.get("TAOBAO_LIST_HOST", "auto").strip().lower()
+    mode = (
+        os.environ.get("TAOBAO_LIST_HOST", "").strip().lower()
+        or get_setting("scraper", "list_host", "auto").lower()
+    )
     if mode == "www":
         order = ["www"]
     elif mode == "world":
@@ -412,7 +499,11 @@ def fetch_list_page(kw: str, qs: str = "", headers: dict | None = None, timeout:
     last_html, last_final, last_host = "", "", "www"
     last_err: Exception | None = None
     attempts = 0
-    while attempts < max(1, _MAX_PROXY_ROTATIONS):
+    max_rot = int(
+        os.environ.get("TAOBAO_MAX_PROXY_ROTATIONS", "").strip()
+        or get_setting("proxy", "max_rotations", str(_MAX_PROXY_ROTATIONS))
+    )
+    while attempts < max(1, max_rot):
         px = _next_available_proxy()
         if not px:
             break

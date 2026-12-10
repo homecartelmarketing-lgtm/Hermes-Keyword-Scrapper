@@ -84,11 +84,21 @@ IMG_UA = {
     "Referer": "https://www.taobao.com/",
 }
 
-KEYWORDS_PER_DAY = int(os.environ.get("KEYWORDS_PER_DAY", "5"))
-CAP = int(os.environ.get("CAP", "500"))
-TARGET = int(os.environ.get("TARGET", "100"))
-PAUSE_SECONDS = int(os.environ.get("PAUSE_SECONDS", "300"))
-STYLE_ONLY = os.environ.get("STYLE_ONLY", "0") == "1"
+try:
+    if D not in sys.path:
+        sys.path.insert(0, D)
+    import proxy_config as _pc
+    _INI_DEFAULTS = _pc.get_scraper_defaults()
+except Exception:
+    _INI_DEFAULTS = {}
+
+KEYWORDS_PER_DAY = int(os.environ.get("KEYWORDS_PER_DAY", str(_INI_DEFAULTS.get("keywords_per_day", 5))))
+CAP = int(os.environ.get("CAP", str(_INI_DEFAULTS.get("cap", 500))))
+TARGET = int(os.environ.get("TARGET", str(_INI_DEFAULTS.get("target", 100))))
+PAUSE_SECONDS = int(os.environ.get("PAUSE_SECONDS", str(_INI_DEFAULTS.get("pause_seconds", 300))))
+STYLE_ONLY = (
+    os.environ.get("STYLE_ONLY", "1" if _INI_DEFAULTS.get("style_only", False) else "0") == "1"
+)
 
 # Category folder mapping (English name)
 CATEGORY_MAP = {

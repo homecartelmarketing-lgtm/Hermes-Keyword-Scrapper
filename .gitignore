@@ -1,4 +1,6 @@
 # Credentials & local secrets (NEVER commit)
+settings.ini
+**/settings.ini
 proxies.txt
 **/proxies.txt
 .env
