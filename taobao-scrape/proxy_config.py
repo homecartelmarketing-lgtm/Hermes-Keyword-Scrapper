@@ -8,11 +8,12 @@ Bandwidth-saving guarantees:
    - Only Taobao HTML list requests (`www.taobao.com` / `world.taobao.com`) can use the proxy.
 2. Sends `Accept-Encoding: gzip, deflate` and transparently decompresses responses
    (~35.7 KB wire vs ~111 KB raw = ~67% proxy bandwidth reduction).
-3. Routing modes via `TAOBAO_PROXY_MODE`:
-   - `direct-first` (default): tries regular/direct IP (`www` -> `world`) first so 0 proxy bytes
-     are spent when the local IP is clean; automatically rotates into the proxy pool only if
-     direct is punished on all hosts.
-   - `proxy-only`: routes Taobao HTML strictly through the proxy pool (images still go direct).
+3. Routing modes via `TAOBAO_PROXY_MODE` or `settings.ini` (`[proxy] mode`):
+   - `proxy-only` (default): routes Taobao HTML pages strictly through the proxy pool
+     (gzipped ~35 KB/page, links/metadata only); ALL `img.alicdn.com` image downloads
+     and shop checks ALWAYS use your regular direct IP (0 B proxy).
+   - `direct-first`: tries regular/direct IP (`www` -> `world`) first, failing over to
+     the proxy pool only if direct is punished on all hosts.
    - `direct-only` (or `TAOBAO_SCRAPE_NO_PROXY=1`): never uses any proxy.
 4. Proxy pool sources (checked in order; never hardcode credentials in .py files):
    - `TAOBAO_PROXY_FILE` (or `<base_dir>/proxies.txt` if present) — one `user:pass@host:port`
@@ -237,7 +238,7 @@ def get_proxy_mode() -> str:
     ini_mode = get_setting("proxy", "mode", "").lower()
     if ini_mode in ("direct-only", "direct-first", "proxy-only"):
         return ini_mode
-    return "direct-first"
+    return "proxy-only"
 
 
 def load_proxy_pool(force_reload: bool = False) -> list[str]:
@@ -496,6 +497,16 @@ def fetch_list_page(kw: str, qs: str = "", headers: dict | None = None, timeout:
             return html, final, host_used, True
 
     # 2. Rotating HTTP proxy pool (for Taobao HTML ONLY — never images/videos)
+    if not load_proxy_pool():
+        print(
+            "[taobao_route] WARNING: mode=proxy-only but no proxies configured in settings.ini/proxies.txt; "
+            "falling back to direct IP.",
+            flush=True,
+        )
+        return _fetch_hosts_with_opener(
+            kw, qs, hdrs, timeout, get_direct_opener(), "direct", is_proxy=False
+        )
+
     last_html, last_final, last_host = "", "", "www"
     last_err: Exception | None = None
     attempts = 0

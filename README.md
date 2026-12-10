@@ -6,7 +6,7 @@ Low-bandwidth Taobao anonymous keyword scraper + visual dedupe + HTML gallery pi
 
 - **Links & metadata ONLY through the proxy:** Uses pure HTTP (`urllib` + `Accept-Encoding: gzip, deflate`) against `www.taobao.com/list/product/<kw>.htm` with automatic fallback to `world.taobao.com/product/<kw>.htm` (**~35.7 KB/page** compressed vs ~111 KB raw). No images, videos, CSS, JS, or fonts are loaded over the proxy.
 - **Regular direct IP for ALL images (`0 B` proxy):** `img.alicdn.com` has no anti-bot wall. All image downloads for visual dedupe (`daily_processor.py`, `backfill_visual_dedupe.py`, `backfill_hashes.py`) use an isolated `ProxyHandler({})` direct opener so **0 bytes of proxy quota** are ever consumed by images, even when proxy mode or `HTTP_PROXY` is set.
-- **Direct-first routing (default):** Tries your regular IP first (`0 B` proxy when clean) and only rotates into the HTTP proxy pool if direct gets punished on both `www` and `world`.
+- **Proxy-only for Taobao HTML (default), regular IP for everything else:** Visiting Taobao search/list pages (`www.taobao.com` / `world.taobao.com`) uses your configured HTTP proxy pool by default (`mode = proxy-only`) with automatic session rotation, while all image/asset downloads (`img.alicdn.com`) strictly bypass the proxy (`0 B` proxy traffic).
 - **Browser / CDP image + video blocker included:** `proxy_config.attach_playwright_asset_blocker(page)` and `proxy_config.get_cdp_blocked_url_patterns()` abort images, videos (`.mp4`/`.m3u8`/`.webm`), fonts, and media CDNs before proxy transfer whenever browser mode is used.
 
 ---
@@ -30,7 +30,7 @@ pip install -r requirements.txt
 2. Fill in `[proxy]` and `[scraper]`:
    ```ini
    [proxy]
-   mode = direct-first
+   mode = proxy-only
    proxy = YOUR_USER:YOUR_PASS@resi.proxyon.io:1111
 
    # Or multiple rotating proxies (indented, one per line):
@@ -71,7 +71,7 @@ python taobao-scrape/run_scraper.py --daily --keywords-per-day 3 --cap 300 --tar
 
 Environment variables (override `settings.ini` when set):
 - `TAOBAO_SETTINGS_FILE`: custom path to `settings.ini`
-- `TAOBAO_PROXY_MODE`: `direct-first` (default) | `proxy-only` | `direct-only`
+- `TAOBAO_PROXY_MODE`: `proxy-only` (default) | `direct-first` | `direct-only`
 - `TAOBAO_SCRAPE_PROXY`: single HTTP proxy URL (`http://user:pass@host:port`)
 - `TAOBAO_PROXY_FILE`: optional fallback path to a plain `proxies.txt` list
 - `TAOBAO_SCRAPE_NO_PROXY=1`: force regular direct IP only

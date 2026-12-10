@@ -139,11 +139,11 @@ def prompt_proxy_setup() -> tuple[str, str]:
     p = input("Paste HTTP proxy (user:pass@host:port) or press Enter to skip: ").strip()
 
     print("\nChoose proxy routing mode:")
-    print("  1. direct-first (Recommended: regular IP first = 0 B proxy; proxy fallback only if punished)")
-    print("  2. proxy-only   (Taobao HTML via proxy only; images STILL go regular direct IP)")
+    print("  1. proxy-only   (Default: Taobao HTML via proxy; images STILL go regular direct IP = 0 B proxy)")
+    print("  2. direct-first (Regular IP first; proxy fallback only if punished)")
     print("  3. direct-only  (Regular IP only, never uses proxy)")
     m_choice = input(f"Mode [1/2/3, Enter keeps '{cur_mode}']: ").strip()
-    mode_map = {"1": "direct-first", "2": "proxy-only", "3": "direct-only", "": cur_mode}
+    mode_map = {"1": "proxy-only", "2": "direct-first", "3": "direct-only", "": cur_mode}
     mode = mode_map.get(m_choice, cur_mode)
 
     if p or (m_choice and mode != cur_mode):
@@ -199,7 +199,7 @@ def main() -> int:
         "--mode",
         choices=["direct-first", "proxy-only", "direct-only"],
         default="",
-        help="Proxy routing mode (default: direct-first).",
+        help="Proxy routing mode (default: proxy-only from settings.ini).",
     )
     parser.add_argument("--test", nargs="*", help="Test Taobao search route with one or more Chinese terms.")
     parser.add_argument("--keyword", default="", help="Single-keyword English name (requires --cn).")
@@ -220,7 +220,7 @@ def main() -> int:
     if not has_action:
         return interactive_main()
 
-    mode = args.mode or ("proxy-only" if args.proxy else "direct-first")
+    mode = args.mode or proxy_config.get_proxy_mode()
     env = build_env(proxy=args.proxy, mode=mode)
 
     if args.test is not None:
