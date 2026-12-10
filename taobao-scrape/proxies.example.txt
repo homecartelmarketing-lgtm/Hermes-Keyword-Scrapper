@@ -1,0 +1,17 @@
+# Copy this file to `proxies.txt` (in this same folder) and paste your HTTP IPv4 proxies below.
+# `proxies.txt` is git-ignored so your credentials are never committed.
+#
+# Supported formats (one proxy per line):
+#   user:pass@resi.proxyon.io:1111
+#   http://user:pass@resi.proxyon.io:1111
+#   resi.proxyon.io:1111:user:pass
+#
+# IMPORTANT:
+# - Use HTTP IPv4 ports ONLY (e.g. Proxyon HTTP port 1111).
+# - Do NOT use SOCKS5 port 2222 (urllib only speaks HTTP/HTTPS proxies).
+# - Do NOT use IPv6-only hosts (*.ipv6.proxyon.io) — world.taobao.com is IPv4-only.
+# - Leave `proxies.txt` empty (or delete it) to run purely on your regular direct IP (0 B proxy).
+# - Product image downloads (`img.alicdn.com`) ALWAYS use your regular IP regardless of this file.
+
+# Example (replace with your real credentials):
+# YOUR_USER:YOUR_PASS_country-tw_lifetime-30_session-abc12345@resi.proxyon.io:1111

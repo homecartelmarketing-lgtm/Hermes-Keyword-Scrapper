@@ -1,0 +1,50 @@
+# Credentials & local secrets (NEVER commit)
+proxies.txt
+**/proxies.txt
+.env
+*.env
+*.secret
+*.key
+
+# Private Hermes session exports, memories, cron logs, and archives
+session/
+hermes/memories/
+hermes/cron/
+hermes/skills_export.zip
+hermes/skills/jev-product-image-dedup/
+hermes/skills/seleniumbase-control/
+hermes/skills/seleniumbase-control-core/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Generated scrape outputs & cached datasets (keep scripts + keyword bank only)
+taobao-scrape/*.json
+taobao-scrape/*.jsonl
+taobao-scrape/*.html
+taobao-scrape/*.log
+taobao-scrape/*.csv
+taobao-scrape/.boot_message.txt
+taobao-scrape/old_same_lamp_cheaper_files/
+taobao-scrape/Wall Light/
+taobao-scrape/Ceiling Light/
+taobao-scrape/Floor Lamp/
+taobao-scrape/Pendant Light/
+taobao-scrape/Table Lamp/
+taobao-scrape/Chandelier/
+taobao-scrape/Cluster Chandelier/
+taobao-scrape/Lighting Fixtures/Wall Light/
+taobao-scrape/Lighting Fixtures/Ceiling Light/
+taobao-scrape/Lighting Fixtures/Floor Lamp/
+taobao-scrape/Lighting Fixtures/Pendant Light/
+taobao-scrape/Lighting Fixtures/Table Lamp/
+taobao-scrape/Lighting Fixtures/Chandelier/
+taobao-scrape/Lighting Fixtures/Cluster Chandelier/
+taobao-scrape/pics/
+taobao-scrape/json/
+taobao-scrape/html/
+taobao-scrape/spikes/
+taobao-scrape/scripts/
